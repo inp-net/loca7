@@ -39,12 +39,10 @@ export const actions: Actions = {
 				case 'AUTH_OUTDATED_PASSWORD':
 				case 'AUTH_INVALID_USER_ID':
 				case 'AUTH_INVALID_KEY_ID':
-					await log.error(
-						'login',
-						email,
-						`invalid credentials (lucia says ${err.message})`,
-						{ tried: { email, password } }
-					);
+					// Never log the password
+					await log.error('login', email, `invalid credentials (lucia says ${err.message})`, {
+						tried: { email }
+					});
 					throw redirect(
 						302,
 						`/login${url.search}#invalid-${
@@ -59,27 +57,40 @@ export const actions: Actions = {
 		}
 
 		await log.info('login', email, 'success');
-		throw redirect(302, url.searchParams.get('go') ?? '/');
+		const target = new URL(url.searchParams.get('go') ?? '/', url.origin);
+		throw redirect(302, target.origin === url.origin ? target.href : '/');
 	},
 
 	async oauth({ request }) {
 		const data = await request.formData();
-		if (data.get('accessToken')) {
+		const accessToken = data.get('accessToken');
+
+		if (accessToken) {
 			throw redirect(
 				302,
-				'/login/callback/done?' +
-					new URLSearchParams({
-						access_token: data.get('accessToken')?.toString() ?? ''
-					})
+				'/login/callback/done?' + new URLSearchParams({ access_token: accessToken.toString() })
 			);
 		}
-		throw redirect(
-			302,
-			`${secrets.OAUTH_AUTHORIZATION_URL}?response_type=code&client_id=${env.PUBLIC_OAUTH_CLIENT_ID}&scopes=${secrets.OAUTH_SCOPES.split(
-				' '
-			).join('+')}&redirect_uri=${encodeURIComponent(
-				new URL('/login/callback', request.url).toString()
-			)}&state=${data.get('csrfToken') ?? ''}`
-		);
+
+		const { OAUTH_AUTHORIZATION_URL, OAUTH_SCOPES } = secrets;
+		const clientId = env.PUBLIC_OAUTH_CLIENT_ID;
+
+		if (!OAUTH_AUTHORIZATION_URL || !OAUTH_SCOPES || !clientId) {
+			console.error(
+				'Incomplete OAuth configuration: check OAUTH_AUTHORIZATION_URL, OAUTH_SCOPES and PUBLIC_OAUTH_CLIENT_ID'
+			);
+			throw error(500, { message: 'Connexion impossible.' });
+		}
+
+		const params = new URLSearchParams({
+			response_type: 'code',
+			client_id: clientId,
+			// The OAuth 2.0 standard name is "scope": check what your provider expects
+			scopes: OAUTH_SCOPES.trim().split(/\s+/).join(' '),
+			redirect_uri: new URL('/login/callback', request.url).toString(),
+			state: data.get('csrfToken')?.toString() ?? ''
+		});
+
+		throw redirect(302, `${OAUTH_AUTHORIZATION_URL}?${params}`);
 	}
 };

@@ -6,7 +6,7 @@
 
 You'll need:
 
-- [PNPM](https://pnpm.js.org) — Node package manager. A superior NPM. Using this is required to develop on loca7, since the project has a pnpm-specific lockfile.
+- [PNPM](https://pnpm.io) — Node package manager. A superior NPM. Using this is required to develop on loca7, since the project has a pnpm-specific lockfile.
 - [Docker](https://docker.com), or a MySQL server — Container management system-we'll only use it to install a MySQL server.
 - [Git](https://git-scm.org) — I hope you know what this is
 - [Mailhog](https://github.com/mailhog/MailHog#installation) — debug email client that catches all mail
@@ -35,7 +35,7 @@ MAIL_HOST=127.0.0.1
 MAIL_PORT=1025
 MAIL_USER=test
 MAIL_PASS=test
-CHURROS_CLIENT_ID=... # see https://churros.inpt.fr/developers -- put http://localhost:5173/login/callback in the Allowed Redirect URIs
+CHURROS_CLIENT_ID=... # see https://developers.inpt.fr and https://auth.inpt.fr -- put http://localhost:5173/login/callback in the Allowed Redirect URIs
 CHURROS_CLIENT_SECRET=...
 OPENROUTESERVICE_KEY=... # see https://openrouteservice.org -- the API is completely free
 ```
