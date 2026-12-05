@@ -1,4 +1,5 @@
-import { rmSync, copyFileSync, renameSync, statSync, writeFileSync } from 'fs';
+import { rmSync, copyFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'fs';
+import { dirname } from 'path';
 import { error } from '@sveltejs/kit';
 import type { Photo } from '@prisma/client';
 import sharp from 'sharp';
@@ -6,7 +7,6 @@ import { photoURL } from '$lib/photos';
 import { publicPath } from './utils';
 import { log } from './logging';
 import { MAX_PHOTO_SIZE_BYTES } from '$lib/constants';
-
 
 sharp.cache(false);
 sharp.concurrency(1);
@@ -29,6 +29,7 @@ export function assertPhotosWithinSizeLimit(files: File[]) {
 
 function atomically(destination: string, write: (tmp: string) => void) {
 	const tmp = `${destination}.tmp`;
+	mkdirSync(dirname(destination), { recursive: true });
 	try {
 		write(tmp);
 		renameSync(tmp, destination);
