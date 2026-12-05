@@ -5,7 +5,12 @@ import { error, redirect } from '@sveltejs/kit';
 import { renameSync } from 'fs';
 import path from 'path';
 import type { Actions, PageServerLoad } from './$types';
-import { writePhotosToDisk, deletePhotosFromDisk, copyPhotos } from '$lib/server/photos';
+import {
+	writePhotosToDisk,
+	deletePhotosFromDisk,
+	copyPhotos,
+	photoFileIsUsable
+} from '$lib/server/photos';
 import { prisma } from '$lib/server/prisma';
 import { log } from '$lib/server/logging';
 import { sendMail } from '$lib/server/mail';
@@ -71,7 +76,16 @@ export const actions: Actions = {
 
 		guards.appartmentExists(oldAppartment);
 
-		await deletePhotosFromDisk(edit.appartment.photos);
+		const brokenEditPhotos = edit.photos.filter((photo) => !photoFileIsUsable(photo));
+		const wouldRemoveAllPhotos =
+			edit.photos.length === 0 &&
+			oldAppartment.photos.some((photo) => photoFileIsUsable(photo));
+		if (brokenEditPhotos.length > 0 || wouldRemoveAllPhotos) {
+			throw error(409, {
+				message:
+					"Les photos de cette modification sont manquantes ou corrompues : elle ne peut pas être appliquée. Supprimez-la et demandez à l'auteur de la refaire."
+			});
+		}
 
 		const newAppartment = await prisma.appartment.update({
 			where: {
@@ -150,7 +164,18 @@ export const actions: Actions = {
 			}
 		});
 
-		await copyPhotos(newAppartment.photos, edit.photos);
+		const copyFailed = await copyPhotos(newAppartment.photos, edit.photos);
+		if (copyFailed.length > 0) {
+			await log.error(
+				'approve_appartment_edit',
+				user,
+				`${copyFailed.length} photo(s) could not be copied`,
+				copyFailed.map((p) => p.id)
+			);
+			await prisma.photo.deleteMany({ where: { id: { in: copyFailed.map((p) => p.id) } } });
+		} else {
+			await deletePhotosFromDisk(edit.appartment.photos);
+		}
 
 		await prisma.appartmentEdit.update({
 			where: { id: edit.id },
