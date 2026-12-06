@@ -1,6 +1,6 @@
 {
 	"name": "loca7",
-	"version": "0.0.1",
+	"version": "1.15.0",
 	"private": true,
 	"scripts": {
 		"dev": "docker compose up -d && vite dev",
