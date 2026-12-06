@@ -1,6 +1,23 @@
 import { DISPLAY_PUBLIC_TRANSPORT_TYPE, type GeographicPoint } from '$lib/types';
 import { distanceBetween } from '$lib/utils';
 import type { PublicTransportType, PublicTransportStation } from '$lib/types';
+import { log } from './logging';
+
+async function readJson(response: Response, what: string) {
+	const text = await response.text();
+	if (!response.ok) {
+		throw new Error(`${what}: HTTP ${response.status} ${response.statusText}: ${text.slice(0, 200)}`);
+	}
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new Error(
+			`${what}: response is not JSON (HTTP ${response.status}, ${response.headers.get(
+				'content-type'
+			)}): ${text.slice(0, 200)}`
+		);
+	}
+}
 
 class OpenRouteService {
 	key: string;
@@ -14,10 +31,10 @@ class OpenRouteService {
 			.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
 			.join('&');
 		const response = await fetch(
-			`https://api.openrouteservice.org/v2/${path}?${paramsString}`,
+			`https://api.heigit.org/openrouteservice/v2/${path}?${paramsString}`,
 			{}
 		);
-		return response.json();
+		return readJson(response, `OpenRouteService ${path}`);
 	}
 
 	/**
@@ -40,7 +57,11 @@ class OpenRouteService {
 				end: `${end.latitude},${end.longitude}`
 			}
 		);
-		return response.features[0].properties.summary.duration;
+		const duration = response.features?.[0]?.properties?.summary?.duration;
+		if (typeof duration !== 'number') {
+			throw new Error(`OpenRouteService: no route found: ${JSON.stringify(response).slice(0, 200)}`);
+		}
+		return duration;
 	}
 }
 
@@ -58,7 +79,7 @@ class Tisseo {
 				.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
 				.join('&')}`
 		);
-		return response.json();
+		return readJson(response, `Tisseo ${service}`);
 	}
 
 	async travelTime(start: GeographicPoint, end: GeographicPoint): Promise<number> {
@@ -73,12 +94,23 @@ class Tisseo {
 		location: Partial<GeographicPoint>,
 		fetch: typeof window.fetch
 	): Promise<PublicTransportStation[]> {
+		try {
+			return await this._nearbyStations(location, fetch);
+		} catch (err) {
+			await log.error('generate_travel_times', null, `Tisseo nearbyStations failed: ${err}`);
+			return [];
+		}
+	}
+
+	async _nearbyStations(
+		location: Partial<GeographicPoint>,
+		fetch: typeof window.fetch
+	): Promise<PublicTransportStation[]> {
 		if (!location.latitude || !location.longitude) {
 			return [];
 		}
-		const allStops = (await (
-			await fetch((process.env.ORIGIN || 'http://localhost:5173') + '/tisseo-stops.json')
-		).json()) as {
+		const stopsUrl = (process.env.ORIGIN || 'http://localhost:5173') + '/tisseo-stops.json';
+		const allStops = (await readJson(await fetch(stopsUrl), stopsUrl)) as {
 			stop_id: `stop_point:SP_${number}`;
 			stop_code: `${number}`;
 			stop_name: string;

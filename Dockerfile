@@ -1,16 +1,16 @@
 FROM node:18-alpine
-run apk add --no-cache --update openssl
+RUN apk add --no-cache --update openssl
 
-workdir /app
+WORKDIR /app
 
-copy package.json ./
-copy .npmrc ./
-run npm install --loglevel verbose
+COPY package.json ./
+COPY .npmrc ./
+RUN npm install --loglevel verbose
 
-copy . .
-run chmod +x entrypoint.sh
-run npx prisma generate
-run npm run build
+COPY . .
+RUN chmod +x entrypoint.sh
+RUN npx prisma generate
+RUN npm run build
 
-expose 3000
-entrypoint ["/app/entrypoint.sh"]
+EXPOSE 3000
+ENTRYPOINT ["/app/entrypoint.sh"]

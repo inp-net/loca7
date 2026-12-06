@@ -3,9 +3,15 @@ import { appartmentTitle, createGhostEmail } from '$lib/types';
 import { prisma } from '$lib/server/prisma';
 import { ternaryStateCheckboxToBoolean } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
-import { copyPhotos, deletePhotosFromDisk, writePhotosToDisk } from '$lib/server/photos';
+import {
+	assertPhotosWithinSizeLimit,
+	copyPhotos,
+	deletePhotosFromDisk,
+	photoFileIsUsable,
+	writePhotosToDisk
+} from '$lib/server/photos';
 import xss from 'xss';
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import type { AppartmentKind } from '@prisma/client';
 import { log } from '$lib/server/logging';
 import { sendMail } from '$lib/server/mail';
@@ -65,6 +71,8 @@ export const actions: Actions = {
 		if (files.length === 1 && isDummyFile(files[0])) {
 			files = [];
 		}
+
+		assertPhotosWithinSizeLimit(files);
 
 		const photosOrder = JSON.parse(formData.photosOrder) as string[];
 
@@ -188,7 +196,39 @@ export const actions: Actions = {
 
 		// This copy is necessary for photos that have no associated file (or rather the associated file is empty) because they were already uploaded (they were already in the appartment), and their content is not sent in the form data
 		await copyPhotos(edit.photos, appartment.photos);
-		await writePhotosToDisk(edit.photos, files);
+		const written = await writePhotosToDisk(edit.photos, files);
+
+		const existingNames = new Set(appartment.photos.map((p) => p.filename));
+		const failedUploads = [
+			...written.failed,
+			...written.skipped.filter((p) => !existingNames.has(p.filename))
+		];
+		if (failedUploads.length > 0) {
+			await log.error(
+				'submit_appartment_edit',
+				user,
+				`${failedUploads.length} photo(s) could not be saved, edit rolled back`,
+				failedUploads.map((p) => p.filename)
+			);
+			await deletePhotosFromDisk(edit.photos);
+			await prisma.appartmentEdit.delete({ where: { id: edit.id } });
+			throw error(500, {
+				message:
+					"Impossible d'enregistrer vos photos. Réessayez avec des images JPEG ou PNG."
+			});
+		}
+
+		const unusable = edit.photos.filter((photo) => !photoFileIsUsable(photo));
+		if (unusable.length > 0) {
+			await log.warn(
+				'submit_appartment_edit',
+				user,
+				`dropping ${unusable.length} photo(s) without a usable file`,
+				unusable.map((p) => p.id)
+			);
+			await prisma.photo.deleteMany({ where: { id: { in: unusable.map((p) => p.id) } } });
+			edit.photos = edit.photos.filter((photo) => photoFileIsUsable(photo));
+		}
 
 		const diffs = (Object.keys(EDITABLE_FIELDS) as (keyof typeof EDITABLE_FIELDS)[])
 			.filter((f) => appartmentDiff.modified(f, appartment, edit))
@@ -216,9 +256,6 @@ export const actions: Actions = {
 				}
 			});
 		} else {
-			// XXX code copied from /modifications/[modification]/+page.server.ts, should be refactored
-			await deletePhotosFromDisk(appartment.photos);
-
 			const newAppartment = await prisma.appartment.update({
 				where: {
 					id: appartment.id
@@ -304,7 +341,18 @@ export const actions: Actions = {
 				}
 			});
 
-			await copyPhotos(newAppartment.photos, edit.photos);
+			const copyFailed = await copyPhotos(newAppartment.photos, edit.photos);
+			if (copyFailed.length > 0) {
+				await log.error(
+					'submit_appartment_edit',
+					user,
+					`${copyFailed.length} photo(s) could not be copied`,
+					copyFailed.map((p) => p.id)
+				);
+				await prisma.photo.deleteMany({ where: { id: { in: copyFailed.map((p) => p.id) } } });
+			} else {
+				await deletePhotosFromDisk(appartment.photos);
+			}
 			await sendMail({
 				to: appartment.likes.map((like) => like.by),
 				subject: `Une annonce vous intéréssant a été modifiée`,

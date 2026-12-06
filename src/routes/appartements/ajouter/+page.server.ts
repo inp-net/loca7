@@ -14,7 +14,7 @@ import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import xss from 'xss';
 import type { Actions, PageServerLoad } from './$types';
-import { writePhotosToDisk } from '$lib/server/photos';
+import { assertPhotosWithinSizeLimit, writePhotosToDisk } from '$lib/server/photos';
 import { randomUUID } from 'crypto';
 import { log } from '$lib/server/logging';
 import { sendMail } from '$lib/server/mail';
@@ -37,6 +37,7 @@ export const actions: Actions = {
 		const isDummyFile = (file: File) =>
 			file.size === 0 && file.type === 'application/octet-stream';
 		const files = (formDataRaw.getAll('photos') as File[]).filter((f) => !isDummyFile(f));
+		assertPhotosWithinSizeLimit(files);
 
 		const photosOrder = JSON.parse(formData.photosOrder) as string[];
 
@@ -159,7 +160,26 @@ export const actions: Actions = {
 				throw error(500, { message: "Impossible de créer l'annonce" });
 			});
 
-		await writePhotosToDisk(appartment.photos, files);
+		const written = await writePhotosToDisk(appartment.photos, files);
+		const unsaved = [...written.skipped, ...written.failed];
+		if (unsaved.length > 0) {
+			await prisma.photo.deleteMany({ where: { id: { in: unsaved.map((p) => p.id) } } });
+			await log.error(
+				'submit_appartment',
+				user,
+				`${unsaved.length}/${appartment.photos.length} photo(s) could not be saved`,
+				unsaved.map((p) => p.filename)
+			);
+			if (written.written.length === 0) {
+				await prisma.appartment
+					.delete({ where: { id: appartment.id } })
+					.catch((e) => log.error('submit_appartment', user, e));
+				throw error(500, {
+					message:
+						"Impossible d'enregistrer vos photos. Réessayez avec des images JPEG ou PNG."
+				});
+			}
+		}
 		try {
 			await sendMail({
 				to: (
