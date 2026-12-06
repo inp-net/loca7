@@ -69,7 +69,7 @@
 	"dependencies": {
 		"@lexical/html": "^0.8.1",
 		"@lexical/link": "^0.8.1",
-		"@lexical/list": "^0.8.1",
+		"@lexical/list": "^0.54.0",
 		"@lexical/markdown": "^0.8.1",
 		"@lexical/rich-text": "^0.8.1",
 		"@lucia-auth/adapter-prisma": "^0.4.0",
