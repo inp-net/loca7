@@ -82,7 +82,7 @@
 		"fuse.js": "^6.6.2",
 		"handlebars": "^4.7.7",
 		"ics": "^3.1.0",
-		"lexical": "^0.8.1",
+		"lexical": "^0.54.0",
 		"libphonenumber-js": "^1.10.28",
 		"lodash-es": "^4.17.21",
 		"lucia-auth": "^0.7.3",
